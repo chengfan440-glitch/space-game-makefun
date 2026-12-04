@@ -14,7 +14,7 @@ import {
   VIEW_H,
   VIEW_W,
 } from './config.js';
-import { predictPath, rocksNow } from './engine.js';
+import { cometPos, predictPath, rocksNow } from './engine.js';
 import { chainLabel, finalScore, rankTitle } from './scoring.js';
 
 export const SCREEN_TITLE = 'title';
@@ -104,6 +104,19 @@ function drawSun(ctx) {
 
 function drawPlanets(ctx, game) {
   for (const p of PLANETS) {
+    const dShip = Math.hypot(game.ship.x - p.x, game.ship.y - p.y);
+    const inZone = dShip < p.r * 2.6;
+    // The slingshot zone: a dashed gold ring at the assist radius, so the
+    // twist is legible in a still image — the dotted path bends through a
+    // marked ring, not empty space. It brightens while the ship is inside.
+    ctx.strokeStyle = inZone ? 'rgba(255, 215, 106, 0.5)' : 'rgba(255, 215, 106, 0.16)';
+    ctx.lineWidth = inZone ? 2.5 : 1.5;
+    ctx.setLineDash([6, 8]);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * 2.6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
     const g = ctx.createRadialGradient(p.x - p.r * 0.35, p.y - p.r * 0.35, p.r * 0.1, p.x, p.y, p.r);
     g.addColorStop(0, p.band);
     g.addColorStop(0.45, p.color);
@@ -132,14 +145,25 @@ function drawPlanets(ctx, game) {
       ctx.ellipse(p.x, p.y, p.r * 1.95, p.r * 0.5, -0.35, 0, Math.PI * 2);
       ctx.stroke();
     }
+    // Kronos sits above the mission log, and its beacon sits directly
+    // above the planet, so its labels go to the left of the planet
+    // instead of below it, where the log panel would cover them.
+    const left = p.name === 'Kronos';
     ctx.fillStyle = '#dfe9ff';
     ctx.font = `700 13px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillText(p.name.toUpperCase(), p.x, p.y + p.r + 18);
+    if (left) {
+      ctx.textAlign = 'right';
+      ctx.fillText(p.name.toUpperCase(), p.x - p.r - 10, p.y + 4);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillText(p.name.toUpperCase(), p.x, p.y + p.r + 18);
+    }
     const assist = game.assistPlanets[p.name];
     ctx.font = `11px ${FONT}`;
-    ctx.fillStyle = assist ? '#ffd76a' : 'rgba(223, 233, 255, 0.6)';
-    ctx.fillText(assist ? 'ASSIST BANKED' : 'GRAVITY WELL', p.x, p.y + p.r + 33);
+    ctx.fillStyle = assist || inZone ? '#ffd76a' : 'rgba(223, 233, 255, 0.6)';
+    const sub = assist ? 'ASSIST BANKED' : inZone ? 'SLINGSHOT ZONE' : 'GRAVITY WELL';
+    if (left) ctx.fillText(sub, p.x - p.r - 10, p.y + 19);
+    else ctx.fillText(sub, p.x, p.y + p.r + 33);
   }
 }
 
@@ -164,6 +188,32 @@ function drawRocks(ctx, game) {
     ctx.stroke();
     ctx.restore();
   }
+}
+
+function drawComet(ctx, game) {
+  // The tail is the comet's past positions, fading back along its orbit;
+  // the head is a bright cyan-white glow. No label — the tail says comet.
+  for (let k = 14; k >= 1; k -= 1) {
+    const p = cometPos(game.elapsed - k * 0.12);
+    const fade = 1 - k / 15;
+    ctx.fillStyle = `rgba(165, 243, 252, ${(0.55 * fade).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 1 + 3.2 * fade, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const c = cometPos(game.elapsed);
+  const glow = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 30);
+  glow.addColorStop(0, 'rgba(207, 250, 254, 0.9)');
+  glow.addColorStop(0.35, 'rgba(103, 232, 249, 0.45)');
+  glow.addColorStop(1, 'rgba(103, 232, 249, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f0fdff';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, 7, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawSites(ctx, game) {
@@ -234,6 +284,15 @@ function drawShip(ctx, game) {
   ctx.save();
   ctx.translate(s.x, s.y);
   ctx.rotate(s.angle);
+  // A soft glow so the small ship reads at a glance in a screenshot.
+  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
+  glow.addColorStop(0, 'rgba(111, 247, 255, 0.35)');
+  glow.addColorStop(1, 'rgba(111, 247, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.scale(1.2, 1.2);
   if (s.thrusting) {
     const flick = 14 + Math.sin(game.elapsed * 40) * 5;
     const fg = ctx.createLinearGradient(-8, 0, -8 - flick, 0);
@@ -380,7 +439,7 @@ function panel(ctx, x, y, w, h) {
 }
 
 function drawTitle(ctx, game) {
-  ctx.fillStyle = 'rgba(3, 6, 18, 0.55)';
+  ctx.fillStyle = 'rgba(3, 6, 18, 0.45)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const px = 250;
   const py = 118;
@@ -418,6 +477,7 @@ function drawTitle(ctx, game) {
     'HOW TO PLAY',
     'WASD / arrows — thrust  ·  hold the mouse — thrust toward the cursor',
     'Fly through all 7 gold beacon rings to scan them',
+    'Catch the comet when it crosses the system — a sample pays +150',
     'Mind the sun and the asteroid belt — they cost hull',
     '240 seconds on the clock · fuel is your budget · P pauses',
   ];
@@ -471,6 +531,7 @@ function drawOver(ctx, game) {
     ['BEACONS SCANNED', `${game.scannedCount} / 7`],
     ['SCIENCE', `${score.science}`],
     ['GRAVITY ASSISTS', `${game.assists}`],
+    ['COMET SAMPLES', `${game.cometSamples}`],
     ['TIME LEFT', fmtTime(game.timeLeft)],
     ['FUEL LEFT', `${Math.ceil(game.fuel)}`],
     ['TIME BONUS', `+${score.timeBonus}`],
@@ -479,7 +540,7 @@ function drawOver(ctx, game) {
   ];
   ctx.font = `400 17px ${FONT}`;
   rows.forEach(([label, value], i) => {
-    const y = py + 164 + i * 34;
+    const y = py + 158 + i * 31;
     const strong = label === 'FINAL SCORE';
     ctx.fillStyle = strong ? '#ffd76a' : '#8b98b8';
     ctx.font = `${strong ? '700' : '400'} 17px ${FONT}`;
@@ -503,6 +564,7 @@ export function drawGame(ctx, game, screen, opts = {}) {
   drawSun(ctx);
   drawPlanets(ctx, game);
   drawRocks(ctx, game);
+  drawComet(ctx, game);
   drawSites(ctx, game);
   if (screen === SCREEN_PLAY) {
     drawTrajectory(ctx, game);

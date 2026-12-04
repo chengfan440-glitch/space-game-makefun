@@ -9,6 +9,8 @@ import {
   BELT,
   CHAIN_DECAY_S,
   CHAIN_MAX,
+  COMET,
+  COMET_SCORE,
   FUEL_BURN,
   FUEL_MAX,
   GRAV_CAP,
@@ -72,6 +74,46 @@ export function predictPath(x, y, vx, vy, steps, dt) {
   return pts;
 }
 
+/**
+ * How far the predicted path bends away from the straight line the ship
+ * would fly with no gravity — the twist, measured in pixels. A big number
+ * means the dotted line visibly curves on screen; near a planet or the
+ * sun it runs into the hundreds, in open space it stays small. The cover
+ * staging uses this to pick a frame where the bend is unmistakable.
+ */
+export function trajectoryBend(game) {
+  const s = game.ship;
+  const speed = Math.hypot(s.vx, s.vy);
+  if (speed < 1) return 0;
+  const ux = s.vx / speed;
+  const uy = s.vy / speed;
+  const pts = predictPath(s.x, s.y, s.vx, s.vy, 150, 1 / 30);
+  let maxDev = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const dx = pts[i].x - s.x;
+    const dy = pts[i].y - s.y;
+    const along = dx * ux + dy * uy;
+    const dev = Math.hypot(dx - along * ux, dy - along * uy);
+    if (dev > maxDev) maxDev = dev;
+  }
+  return maxDev;
+}
+
+/** The comet's position at a mission time: a fixed elliptical orbit, so
+ * where it is depends only on the clock — deterministic, like the rocks. */
+export function cometPos(elapsed) {
+  const a = COMET.phase + COMET.omega * elapsed;
+  return {
+    x: COMET.cx + COMET.rx * Math.cos(a),
+    y: COMET.cy + COMET.ry * Math.sin(a),
+  };
+}
+
+/** Which lap of its orbit the comet is on at a mission time. */
+export function cometPass(elapsed) {
+  return Math.floor((COMET.phase + COMET.omega * elapsed) / (Math.PI * 2));
+}
+
 function buildRocks(rng) {
   const rocks = [];
   for (let i = 0; i < BELT.rockCount; i += 1) {
@@ -117,6 +159,9 @@ export function createGame(rng) {
     science: 0,
     assists: 0,
     assistPlanets: {},
+    cometPass: 0,
+    cometSampled: false,
+    cometSamples: 0,
     chain: 1,
     chainTimer: 0,
     rocks: buildRocks(rng),
@@ -277,6 +322,23 @@ export function tick(game, dt) {
       game.science += value;
       log(game, `✓ SCANNED ${site.name} +${value}`);
       if (game.scannedCount === game.sites.length) return endGame(game, 'won');
+    }
+  }
+
+  // The comet: one sample per lap. A new lap re-arms it.
+  const pass = cometPass(game.elapsed);
+  if (pass !== game.cometPass) {
+    game.cometPass = pass;
+    game.cometSampled = false;
+  }
+  if (!game.cometSampled) {
+    const cp = cometPos(game.elapsed);
+    if (dist(s.x, s.y, cp.x, cp.y) < COMET.sampleRadius) {
+      game.cometSampled = true;
+      game.cometSamples += 1;
+      game.science += COMET_SCORE;
+      showBanner(game, `COMET SAMPLE +${COMET_SCORE}`);
+      log(game, `☄ COMET SAMPLE +${COMET_SCORE}`);
     }
   }
 

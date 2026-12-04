@@ -89,6 +89,23 @@ export const ASTEROID_DAMAGE = 18;
 export const HARD_IMPACT_SPEED = 150;
 export const HARD_IMPACT_DAMAGE = 25;
 
+// The comet: a bright wanderer on a fixed elliptical orbit around the sun.
+// It is always on screen, it moves, and flying through its coma samples
+// it for a bonus — a second reason to watch the map, not just the beacons.
+// One lap takes ~70 seconds, so a 240-second mission sees it about three
+// times; each lap can be sampled once.
+export const COMET = {
+  cx: 640,
+  cy: 400,
+  rx: 540,
+  ry: 300,
+  omega: 0.09, // radians per second
+  phase: 0.6,
+  r: 12,
+  sampleRadius: 36,
+};
+export const COMET_SCORE = 150;
+
 // Trajectory preview: how far ahead the dotted path is drawn.
 export const TRAIL_STEPS = 150;
 export const TRAIL_DT = 1 / 30;
