@@ -18,8 +18,24 @@ Then open the printed address in desktop Chrome. Or serve `game/` with any stati
 
 - **WASD / arrows** — thrust. **Hold the mouse** — thrust toward the cursor.
 - Fly through all **7 gold beacon rings** to scan them.
-- **The twist: gravity bends your path.** The dotted line is your future trajectory, curved by the sun and planets before you fly it. Whip past a planet fast for a **gravity assist (+50 science)** — each one grows your **chain**, and scans pay more the higher it is.
+- **The twist: gravity bends your path.** The dotted line is your future trajectory, curved by the sun and planets before you fly it. Whip past a planet fast for a **gravity assist (+50 science)** — each one grows your **chain**, and scans pay more the higher it is. The dashed gold ring around each planet marks its slingshot zone.
+- A **comet** crosses the system on its own orbit about three times a mission — fly through its coma to sample it for **+150 science**, once per lap.
 - Mind the sun (it burns hull) and the asteroid belt (impacts cost hull). **240 seconds** on the clock, fuel is your budget. **P** pauses, **R** flies again.
+
+## Screenshots
+
+Four real renders of the game's own code, in dossier order:
+
+1. `1-play.jpg` — mid-mission: 6 of 7 beacons scanned, a gravity assist banner up, chain ×2, and the dotted trajectory bending hard across the system.
+2. `2-slingshot.jpg` — a scripted fast flyby of Kronos, the ringed planet: the ship whips around it with the trajectory wrapped and the assist banked.
+3. `3-start.jpg` — the title screen, with the twist stated in plain words.
+4. `4-end.jpg` — a mission the autopilot flew to a win: 7/7 beacons, 1 gravity assist, 1 comet sample, final score 1428, rank STAR CARTOGRAPHER.
+
+## Validation
+
+- `node test-space.mjs` — 33 headless checks: the autopilot wins on every seed tried (21/21), the trajectory bends around planets, fuel/damage/scan/assist/comet rules all behave, and every screenshot scene stages deterministically.
+- `node shoot-space.mjs` — takes the four screenshots in Chromium; each stays under the 256 KiB gate.
+- `MAKEFUN_OUTPUT_DIR=<dir> node main.ts` — builds the dossier; the build is byte-identical when run twice.
 
 ---
 

@@ -1,4 +1,4 @@
-// Slingshot Drift — take the three screenshots with Playwright.
+// Slingshot Drift — take the four screenshots with Playwright.
 // Run: node shoot-space.mjs  (from ~/workspace/makefun/space-game)
 // Serves game/ over a tiny http server (file:// blocks ES modules),
 // stages each ?shot= scene, and writes JPEGs into screenshots/.
@@ -64,8 +64,9 @@ async function shoot(shot, file) {
 }
 
 await shoot('play', '1-play.jpg');
-await shoot('start', '2-start.jpg');
-await shoot('end', '3-end.jpg');
+await shoot('slingshot', '2-slingshot.jpg');
+await shoot('start', '3-start.jpg');
+await shoot('end', '4-end.jpg');
 
 await browser.close();
 server.close();
