@@ -2,8 +2,9 @@
 // Run: node shoot-space.mjs  (from ~/workspace/makefun/space-game)
 // Serves game/ over a tiny http server (file:// blocks ES modules),
 // stages each ?shot= scene, and writes JPEGs into screenshots/.
-// Each shot must stay under the 256 KiB gate; quality steps down if one
-// comes out too big.
+// Shot 2 is the comet close-up: low fuel, a scan pulse blooming and the
+// comet sampled in the same frame. Each shot must stay under the
+// 256 KiB gate; quality steps down if one comes out too big.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -64,7 +65,7 @@ async function shoot(shot, file) {
 }
 
 await shoot('play', '1-play.jpg');
-await shoot('slingshot', '2-slingshot.jpg');
+await shoot('comet', '2-slingshot.jpg');
 await shoot('start', '3-start.jpg');
 await shoot('end', '4-end.jpg');
 

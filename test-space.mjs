@@ -2,9 +2,14 @@
 // Run: node test-space.mjs  (from ~/workspace/makefun/space-game)
 import { cometPass, cometPos, createGame, gravityAt, nearestSite, predictPath, rocksNow, setThrust, tick, trajectoryBend } from './game/src/engine.js';
 import { createRandom } from './game/src/random.js';
-import { autopilotStep, frameScore, stageShot } from './game/src/shots.js';
+import { autopilotStep, frameScore, stageComet, stageShot } from './game/src/shots.js';
 import { finalScore, rankTitle } from './game/src/scoring.js';
 import { CHAIN_MAX, COMET_SCORE, PLANETS, SUN } from './game/src/config.js';
+import { fuelCostToBeacon, fuelAfterLeg, isFuelTight } from './game/src/fuelBudget.js';
+import { planRouteWithFuel } from './game/src/routePlanning.js';
+import { discoveryName, formatDiscoveryBanner } from './game/src/discoveryLog.js';
+import { createScanPulse, isScanPulseVisible, scanPulseRadius } from './game/src/scanPulse.js';
+import { formatCometBanner } from './game/src/cometEvent.js';
 
 const DT = 1 / 60;
 let fails = 0;
@@ -230,6 +235,69 @@ function runAutopilot(game, maxSeconds) {
   g3.ship.vy = 0;
   tick(g3, DT);
   check('a new lap re-arms the comet', g3.cometSamples === 1 && g3.science === COMET_SCORE, `samples=${g3.cometSamples} science=${g3.science}`);
+}
+
+// 13. v3: the fuel budget, the route planner, the discovery banner, the
+//     scan pulse, and the comet close-up scene.
+{
+  check('fuel cost grows with distance', fuelCostToBeacon(100) < fuelCostToBeacon(800), `100px=${fuelCostToBeacon(100)} 800px=${fuelCostToBeacon(800)}`);
+  check('fuel cost never reads free', fuelCostToBeacon(0) >= 2 && fuelCostToBeacon(50) >= 2, `0px=${fuelCostToBeacon(0)}`);
+  const g = createGame(createRandom(1));
+  check('fuel after a leg is the tank minus the cost', fuelAfterLeg(g, 5) === 95, `after=${fuelAfterLeg(g, 5)}`);
+  check('a full tank is not tight', !isFuelTight(g), `fuel=${g.fuel}`);
+  const low = createGame(createRandom(1));
+  low.fuel = 20;
+  check('a low tank is tight', isFuelTight(low), `fuel=${low.fuel}`);
+  const plan = planRouteWithFuel(g);
+  check(
+    'route plan prices the nearest beacon',
+    plan !== null && plan.site === nearestSite(g) && plan.cost === fuelCostToBeacon(Math.hypot(plan.site.x - g.ship.x, plan.site.y - g.ship.y)) && plan.remainingAfter === 100 - plan.cost,
+    `next=${plan.site.name} cost=${plan.cost} after=${plan.remainingAfter}`,
+  );
+  check('route plan names an alternative leg', plan.alternative !== null && plan.alternative.site !== plan.site, `alt=${plan.alternative.site.name} ${plan.alternative.cost} fuel`);
+  check('discovery names are per beacon', discoveryName({ id: 'verdant', name: 'Verdant Beacon' }) === 'VERDANT RELIC', discoveryName({ id: 'verdant', name: 'Verdant Beacon' }));
+  check(
+    'discovery banner names the find',
+    formatDiscoveryBanner({ id: 'verdant', name: 'Verdant Beacon' }, 100, 3) === 'DISCOVERED: VERDANT RELIC — +100 · CHAIN ×3',
+    formatDiscoveryBanner({ id: 'verdant', name: 'Verdant Beacon' }, 100, 3),
+  );
+  check('comet banner carries the +150', formatCometBanner() === 'COMET SAMPLE +150', formatCometBanner());
+  // A scan fires the pulse and the discovery banner, in the real engine.
+  const g2 = createGame(createRandom(1));
+  const site = nearestSite(g2);
+  g2.ship.x = site.x;
+  g2.ship.y = site.y;
+  g2.ship.vx = 0;
+  g2.ship.vy = 0;
+  tick(g2, DT);
+  check(
+    'scan fires a visible pulse and a discovery banner',
+    isScanPulseVisible(g2) && g2.scanPulse !== null && g2.banner.text.startsWith('DISCOVERED:') && g2.banner.text.includes('RELIC'),
+    `banner=${g2.banner.text} pulse=${g2.scanPulse.label}`,
+  );
+  check('scan pulse ring grows with age', scanPulseRadius(0.2) < scanPulseRadius(1.0), `r(0.2)=${scanPulseRadius(0.2).toFixed(0)} r(1.0)=${scanPulseRadius(1.0).toFixed(0)}`);
+  const pulse = createScanPulse(site, 10, 100, 2);
+  check('pulse is invisible after its lifetime', !isScanPulseVisible({ ...g2, scanPulse: pulse, elapsed: 12 }), 'age 2s > 1.4s lifetime');
+  // The comet close-up: low fuel, a scan and a comet sample together,
+  // pulse still blooming, deterministic across runs.
+  const staged = stageComet(createRandom(20261204));
+  const cg = staged.game;
+  check(
+    'comet scene is low on fuel with progress shown',
+    staged.screen === 'play' && cg.status === 'play' && cg.fuel <= 32 && cg.scannedCount >= 4,
+    `fuel=${cg.fuel.toFixed(1)} scanned=${cg.scannedCount}/7 science=${cg.science}`,
+  );
+  check(
+    'comet scene catches scan and sample together',
+    cg.cometSamples >= 1 && isScanPulseVisible(cg) && cg.banner.text === 'COMET SAMPLE +150',
+    `samples=${cg.cometSamples} banner=${cg.banner.text} pulse=${cg.scanPulse.label}`,
+  );
+  const again = stageComet(createRandom(20261204));
+  check(
+    'comet scene is deterministic',
+    Math.abs(again.game.ship.x - cg.ship.x) < 1e-9 && again.game.fuel === cg.fuel && again.game.science === cg.science,
+    `x=${again.game.ship.x.toFixed(2)} vs ${cg.ship.x.toFixed(2)}`,
+  );
 }
 
 console.log(fails === 0 ? 'ALL PASS' : `${fails} FAILURES`);
