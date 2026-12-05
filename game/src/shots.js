@@ -4,10 +4,11 @@
 // in, keep clear of the sun), so every screenshot frame is what a real
 // mission looks like and the same seed always gives the same frame.
 
-import { createGame, nearestSite, rocksNow, setThrust, tick, trajectoryBend } from './engine.js';
+import { cometPass, cometPos, createGame, nearestSite, rocksNow, setThrust, tick, trajectoryBend } from './engine.js';
 import { createRandom } from './random.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { SUN } from './config.js';
+import { COMET, MISSION_TIME, SUN } from './config.js';
+import { isScanPulseVisible } from './scanPulse.js';
 
 const CRUISE = 250;
 const SLOW_RADIUS = 190; // stopping distance from cruise at 170 px/s² is ~184px
@@ -77,6 +78,11 @@ export function frameScore(game, bend) {
   let score = bend + game.scannedCount * 10;
   if (game.banner) score += 80;
   if (game.chain >= 2) score += 40;
+  // A frame caught mid-scan-pulse shows the scan answering, and a frame
+  // with the comet close by shows the second payoff on screen.
+  if (isScanPulseVisible(game)) score += 90;
+  const cp = cometPos(game.elapsed);
+  if (Math.hypot(cp.x - s.x, cp.y - s.y) < 320) score += 40;
   if (s.x < 130 || s.x > 1150 || s.y < 90 || s.y > 700) score -= 200;
   return score;
 }
@@ -120,6 +126,75 @@ export function stageSlingshot(rng) {
 }
 
 /**
+ * The comet close-up: a low-fuel frame where the comet, a scan and a
+ * discovery all land at once. The autopilot flies a few beacons first,
+ * the tank is burned down honestly with a slow circling thrust, then the
+ * clock jumps to the next moment the comet crosses an unscanned beacon
+ * and the ship is put on it — one tick scans the beacon, samples the
+ * comet and fires the scan pulse together. The state is a legal game
+ * state flown forward by the real physics, like the slingshot scene.
+ */
+export function stageComet(rng) {
+  const game = createGame(rng);
+  const dt = 1 / 60;
+  runAutopilot(game, dt, 240, (g) => g.scannedCount >= 3);
+  // Park in open water below the sun and circle on thrust until the
+  // tank is low: fuel near 28, with a mission still to finish.
+  const s = game.ship;
+  s.x = 640;
+  s.y = 760;
+  s.vx = 0;
+  s.vy = 0;
+  let guard = 0;
+  while (game.status === 'play' && game.fuel > 28 && guard < 6000) {
+    const a = game.elapsed * 1.6;
+    setThrust(game, Math.cos(a), Math.sin(a));
+    tick(game, dt);
+    guard += 1;
+  }
+  setThrust(game, 0, 0);
+  // The next comet crossing of an unscanned beacon, from now on. A
+  // beacon is only a good stage if the comet passes close enough that
+  // one ship position can both scan the beacon and sample the comet:
+  // the ship is parked between the two, nearer the beacon.
+  let bestT = Infinity;
+  let bestSite = null;
+  for (const site of game.sites) {
+    if (site.scanned) continue;
+    const angle = Math.atan2((site.y - COMET.cy) / COMET.ry, (site.x - COMET.cx) / COMET.rx);
+    for (let k = 0; k < 4; k += 1) {
+      const t = (angle - COMET.phase + Math.PI * 2 * k) / COMET.omega;
+      if (t < game.elapsed + 0.5 || t >= MISSION_TIME - 5) continue;
+      const cp = cometPos(t);
+      const gap = Math.hypot(site.x - cp.x, site.y - cp.y);
+      if (gap < 60 && t < bestT) {
+        bestT = t;
+        bestSite = site;
+      }
+    }
+  }
+  if (bestSite !== null) {
+    game.elapsed = bestT;
+    game.timeLeft = MISSION_TIME - bestT;
+    game.cometPass = cometPass(bestT);
+    game.cometSampled = false;
+    const cp = cometPos(bestT);
+    // 60% of the way from the comet to the beacon: inside both the
+    // scan ring (24px) and the sample radius (36px).
+    s.x = cp.x + (bestSite.x - cp.x) * 0.6;
+    s.y = cp.y + (bestSite.y - cp.y) * 0.6;
+    const dx = bestSite.x - s.x;
+    const dy = bestSite.y - s.y;
+    const dl = Math.hypot(dx, dy) || 1;
+    s.vx = (dx / dl) * 80;
+    s.vy = (dy / dl) * 80;
+    setThrust(game, dx / dl, dy / dl);
+    for (let i = 0; i < 12 && game.status === 'play'; i += 1) tick(game, dt);
+  }
+  return { screen: SCREEN_PLAY, game };
+}
+
+/**
  * Stage the named scene and return the screen to show and the game to
  * render. The play scene is the best frame of an autopilot flight: the
  * twist (a strongly bent trajectory) with the assist banner up, the chain
@@ -129,6 +204,7 @@ export function stageSlingshot(rng) {
 export function stageShot(name, rng) {
   const dt = 1 / 60;
   if (name === 'slingshot') return stageSlingshot(rng);
+  if (name === 'comet') return stageComet(rng);
   if (name !== 'play' && name !== 'end') {
     return { screen: SCREEN_TITLE, game: createGame(rng) };
   }

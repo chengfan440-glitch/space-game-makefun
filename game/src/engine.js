@@ -29,6 +29,9 @@ import {
   THRUST_ACCEL,
 } from './config.js';
 import { createRandom, range } from './random.js';
+import { formatDiscoveryBanner, formatDiscoveryLog } from './discoveryLog.js';
+import { createScanPulse } from './scanPulse.js';
+import { formatCometBanner, formatCometLog } from './cometEvent.js';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
@@ -168,6 +171,8 @@ export function createGame(rng) {
     stars,
     log: [],
     banner: null,
+    scanPulse: null,
+    lastDiscovery: null,
     inSun: false,
     hitCooldown: 0,
   };
@@ -182,6 +187,20 @@ export function log(game, text) {
 
 function showBanner(game, text) {
   game.banner = { text, until: game.elapsed + 2.6 };
+}
+
+/**
+ * Bank a gravity assist: a fast whip past a planet pays science, grows
+ * the chain, and announces itself. One assist per planet per mission.
+ */
+export function bankGravityAssist(game, planet) {
+  game.assistPlanets[planet.name] = true;
+  game.assists += 1;
+  game.chain = Math.min(game.chain + 1, CHAIN_MAX);
+  game.chainTimer = CHAIN_DECAY_S;
+  game.science += ASSIST_SCORE;
+  showBanner(game, `GRAVITY ASSIST — ${planet.name.toUpperCase()} +${ASSIST_SCORE} · CHAIN ×${game.chain}`);
+  log(game, `GRAVITY ASSIST — ${planet.name} +${ASSIST_SCORE} · chain ×${game.chain}`);
 }
 
 /** Set the thrust direction for this tick (unit vector, or 0,0 for none). */
@@ -274,13 +293,7 @@ export function tick(game, dt) {
     }
     // Gravity assist: whip past a planet fast and the chain grows.
     if (!game.assistPlanets[p.name] && d < p.r * 2.6 && speed > ASSIST_MIN_SPEED) {
-      game.assistPlanets[p.name] = true;
-      game.assists += 1;
-      game.chain = Math.min(game.chain + 1, CHAIN_MAX);
-      game.chainTimer = CHAIN_DECAY_S;
-      game.science += ASSIST_SCORE;
-      showBanner(game, `GRAVITY ASSIST — ${p.name.toUpperCase()} +${ASSIST_SCORE} · CHAIN ×${game.chain}`);
-      log(game, `GRAVITY ASSIST — ${p.name} +${ASSIST_SCORE} · chain ×${game.chain}`);
+      bankGravityAssist(game, p);
     }
   }
 
@@ -312,7 +325,8 @@ export function tick(game, dt) {
     }
   }
 
-  // Scanning: fly through a beacon's ring.
+  // Scanning: fly through a beacon's ring. The scan answers visibly —
+  // a pulse blooms out from the beacon and the find gets a name.
   for (const site of game.sites) {
     if (site.scanned) continue;
     if (dist(s.x, s.y, site.x, site.y) < site.r) {
@@ -320,7 +334,10 @@ export function tick(game, dt) {
       game.scannedCount += 1;
       const value = SCAN_BASE + SCAN_CHAIN_BONUS * (game.chain - 1);
       game.science += value;
-      log(game, `✓ SCANNED ${site.name} +${value}`);
+      game.scanPulse = createScanPulse(site, game.elapsed, value, game.chain);
+      game.lastDiscovery = game.scanPulse.label;
+      showBanner(game, formatDiscoveryBanner(site, value, game.chain));
+      log(game, formatDiscoveryLog(site, value));
       if (game.scannedCount === game.sites.length) return endGame(game, 'won');
     }
   }
@@ -337,8 +354,8 @@ export function tick(game, dt) {
       game.cometSampled = true;
       game.cometSamples += 1;
       game.science += COMET_SCORE;
-      showBanner(game, `COMET SAMPLE +${COMET_SCORE}`);
-      log(game, `☄ COMET SAMPLE +${COMET_SCORE}`);
+      showBanner(game, formatCometBanner());
+      log(game, formatCometLog());
     }
   }
 
